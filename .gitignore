@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+*.pem
+*.key
+entrada/
+limpos/
+temporarios/
+*.jpg
+*.jpeg
+*.png
+*.mp4
+*.zip

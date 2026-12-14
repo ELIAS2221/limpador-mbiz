@@ -1,0 +1,73 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Limpador MbiZ</title>
+<style>
+:root{color-scheme:dark;--bg:#101010;--panel:#191919;--line:#353535;--white:#fff;--muted:#c7c7c7;--orange:#ff751f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:16px system-ui,sans-serif;border-top:5px solid var(--orange)}
+main{width:min(100%,880px);margin:auto;padding:44px 20px 56px}header{margin-bottom:26px}.brand{font-weight:850;letter-spacing:.13em;font-size:.8rem}.brand span{color:var(--orange)}h1{font-size:clamp(2.1rem,7vw,3.6rem);line-height:1;letter-spacing:-.045em;margin:14px 0}h2{font-size:1.4rem;margin:0}p{color:var(--muted);line-height:1.5;margin:12px 0}
+section{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:22px;margin:16px 0}
+#drop{border:2px dashed #86502e;text-align:center;border-radius:14px;padding:24px 14px;background:#221b16}#drop.hot{border-color:var(--orange);background:#352116}
+.actions,.result-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.actions{margin-top:16px}.result-head{justify-content:space-between}
+.btn,button{display:inline-flex;align-items:center;justify-content:center;padding:11px 16px;background:var(--orange);color:#101010;border:1px solid transparent;border-radius:10px;font:inherit;font-weight:750;cursor:pointer;text-decoration:none}
+.btn:hover,button:not(:disabled):hover{background:#ff9451}.alt,button.alt{background:#242424;color:var(--white);border-color:#515151}.alt:hover,button.alt:not(:disabled):hover{background:#353535}button:disabled{opacity:.55;cursor:not-allowed}
+[hidden]{display:none!important}:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#files{display:block;width:min(100%,335px);margin:12px auto 0}#files::file-selector-button{margin-right:10px;background:#333;color:#fff;border:1px solid #515151;border-radius:8px;padding:7px 10px;cursor:pointer}
+#report{padding:0;list-style:none;margin:8px 0}li{overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:14px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}li small{display:block;color:var(--muted);margin-top:5px}.err{color:#ffb4a9}#progress{min-height:1.6rem;color:var(--muted);margin-top:10px}#selection,#status,.note{font-size:.9rem}
+@media(max-width:560px){main{padding:28px 12px 36px}section{padding:15px}li{grid-template-columns:1fr}li .btn{justify-self:start}}
+</style></head>
+<body><main>
+<header><div class="brand"><span>MbiZ</span> CREATIVE</div><h1>Limpador de metadados</h1><p>Limpe cópias de fotos e vídeos em lote, sem enviar arquivos para serviços externos.</p></header>
+<section><div id="drop"><strong>Arraste seus arquivos para cá</strong><p>JPG e PNG até 32 MB por arquivo. MP4 até 512 MB.</p>
+<label for="files">Ou escolha no aparelho</label><br><input id="files" type="file" multiple accept=".jpg,.jpeg,.png,.mp4"></div>
+<div class="actions"><button id="start" disabled>Limpar arquivos</button><button class="alt" id="folder">Limpar pasta entrada</button></div>
+<p id="selection">Nenhum arquivo selecionado.</p><p id="status" aria-live="polite">Conferindo dependências…</p></section>
+<section><div class="result-head"><h2>Resultado do lote</h2><a class="btn" id="download-all" hidden download="metadados-lote.zip">Baixar todos (.zip)</a></div><div id="progress" role="status" aria-live="polite">Aguardando arquivos.</div><ul id="report"></ul><p class="note">Cada lote tem uma pasta dentro de <code>limpos</code>. Os originais não são alterados.</p></section>
+</main><script>
+const q=id=>document.getElementById(id), files=q('files'), start=q('start'), folder=q('folder'), progress=q('progress'), report=q('report'), all=q('download-all'), token='__TOKEN__';
+let queue=[],running=false;
+function buttons(){start.disabled=running||!queue.length;folder.disabled=running;files.disabled=running;}
+function select(f){if(running)return;queue=Array.from(f);q('selection').textContent=queue.length?queue.length+' arquivo(s) selecionado(s).':'Nenhum arquivo selecionado.';buttons();}
+files.onchange=()=>select(files.files);
+for(const ev of ['dragover','dragenter'])q('drop').addEventListener(ev,e=>{e.preventDefault();if(!running)q('drop').classList.add('hot');});
+for(const ev of ['drop','dragleave'])q('drop').addEventListener(ev,e=>{e.preventDefault();q('drop').classList.remove('hot');if(ev==='drop')select(e.dataTransfer.files);});
+function resetReport(){report.replaceChildren();all.hidden=true;all.removeAttribute('href');}
+function finish(lote,ok,total){
+  progress.textContent=total?ok+' de '+total+' arquivo(s) processado(s).':'Pasta entrada vazia.';
+  if(ok&&total>1){all.href='/lote/'+encodeURIComponent(lote);all.hidden=false;}
+}
+function makeBatch(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');}
+function row(x){
+  const li=document.createElement('li'), info=document.createElement('div'), b=document.createElement('strong'), s=document.createElement('small');
+  b.textContent=x.erro?(x.arquivo||'Lote'):x.copia;info.append(b);li.append(info);
+  if(x.erro){s.textContent=x.erro;s.className='err';}
+  else{
+    const original=document.createElement('small');original.textContent='Original: '+x.arquivo;info.append(original);
+    s.textContent=x.removidos.length?'Campos ou blocos removidos: '+x.removidos.join(', '):'Nenhum dos campos alvo foi identificado.';
+    const a=document.createElement('a');a.href='/baixar/'+encodeURIComponent(x.lote)+'/'+encodeURIComponent(x.copia);
+    a.textContent='Baixar cópia';a.className='btn alt';a.download=x.copia;li.append(a);
+  }
+  info.append(s);report.append(li);
+}
+async function api(path,body,name,lote){const headers={'X-MBiz':token};if(name){headers['X-Nome']=encodeURIComponent(name);headers['X-Lote']=lote;headers['Content-Type']='application/octet-stream';}
+const r=await fetch(path,{method:'POST',headers,body});const d=await r.json();if(!r.ok)throw Error(d.erro||'Erro inesperado.');return d;}
+start.onclick=async()=>{
+  running=true;buttons();resetReport();let ok=0;
+  try{
+    const lote=makeBatch();
+    for(const [i,f] of queue.entries()){
+      progress.textContent='Processando '+(i+1)+' de '+queue.length+'…';
+      try{row(await api('/limpar',f,f.name,lote));ok++;}
+      catch(e){row({arquivo:f.name,erro:e.message});}
+    }
+    finish(lote,ok,queue.length);
+  }catch(e){row({erro:e.message});progress.textContent='O lote não foi concluído.';}
+  finally{running=false;buttons();}
+};
+folder.onclick=async()=>{
+  running=true;buttons();resetReport();progress.textContent='Processando a pasta entrada…';
+  try{const d=await api('/pasta');d.resultados.forEach(row);const good=d.resultados.filter(x=>!x.erro);
+    finish(good.length?good[0].lote:'',good.length,d.resultados.length);
+  }catch(e){row({erro:e.message});progress.textContent='O lote não foi concluído.';}
+  finally{running=false;buttons();}
+};
+fetch('/status').then(r=>r.json()).then(d=>{const bad=Object.entries(d).filter(([k,v])=>v.startsWith('ERRO')).map(([k])=>k);
+q('status').textContent=bad.length?'Dependência indisponível: '+bad.join(', ')+'. Rode --verificar no Ubuntu.':'Fotos e vídeos prontos para processar.';}).catch(()=>q('status').textContent='Não foi possível checar as dependências.');
+</script></body></html>
